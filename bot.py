@@ -18,7 +18,7 @@ print("=== ENV DEBUG END ===")
 ALERT_CHANNEL_ID = 750352844820971632
 GUILD_ID = 348175815822802946
 HISTORY_FILE = "history.json"
-
+# trigger deploy
 OWNER_ID = 159382991204777985
 
 intents = discord.Intents.default()
