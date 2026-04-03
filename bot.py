@@ -15,7 +15,7 @@ print("TOKEN via getenv:", os.getenv("TOKEN"))
 print("All ENV keys:", list(os.environ.keys()))
 print("=== ENV DEBUG END ===")
 
-ALERT_CHANNEL_ID = 750352844820971632
+ALERT_CHANNEL_ID = 1489771003004321903
 GUILD_ID = 348175815822802946
 HISTORY_FILE = "history.json"
 # trigger deploy
