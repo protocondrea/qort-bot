@@ -8,6 +8,13 @@ import json
 import os
 TOKEN = os.getenv("TOKEN")
 
+import os
+
+print("=== ENV DEBUG START ===")
+print("TOKEN via getenv:", os.getenv("TOKEN"))
+print("All ENV keys:", list(os.environ.keys()))
+print("=== ENV DEBUG END ===")
+
 ALERT_CHANNEL_ID = 750352844820971632
 GUILD_ID = 348175815822802946
 HISTORY_FILE = "history.json"
