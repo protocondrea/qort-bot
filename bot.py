@@ -174,9 +174,9 @@ async def price_loop():
                     change_pct = ((price - reference_price) / reference_price) * 100
 
                     if change_pct > 0:
-                        symbol = "📈"
+                        symbol = "▲"
                     elif change_pct < 0:
-                        symbol = "📉"
+                        symbol = "▼"
                     else:
                         symbol = "➖"
                 else:
@@ -315,6 +315,13 @@ async def on_ready():
         await tree.sync(guild=guild)
     except Exception as e:
         print(f"Sync failed: {e}")
+
+    # 👇 ADD THIS BLOCK HERE
+    activity = discord.Activity(
+        type=discord.ActivityType.watching,
+        name="⏳ Loading QORT price..."
+    )
+    await client.change_presence(activity=activity)
 
     await send_alert("✅ Bot started successfully")
 
