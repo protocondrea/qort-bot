@@ -6,19 +6,12 @@ import traceback
 from datetime import datetime, timedelta
 import json
 import os
+
 TOKEN = os.getenv("TOKEN")
-
-import os
-
-print("=== ENV DEBUG START ===")
-print("TOKEN via getenv:", os.getenv("TOKEN"))
-print("All ENV keys:", list(os.environ.keys()))
-print("=== ENV DEBUG END ===")
 
 ALERT_CHANNEL_ID = 1489771003004321903
 GUILD_ID = 348175815822802946
 HISTORY_FILE = "history.json"
-# trigger deploy
 OWNER_ID = 159382991204777985
 
 intents = discord.Intents.default()
@@ -33,10 +26,6 @@ price_history = []
 last_price = None
 last_change_pct = None
 last_symbol = "➖"
-
-user_cooldowns = {}
-COMMAND_COOLDOWN = 120
-
 
 # ---------------- UTIL ---------------- #
 
@@ -60,7 +49,6 @@ def load_history():
                 (datetime.fromisoformat(entry["time"]), entry["price"])
                 for entry in data
             ]
-
     except Exception:
         price_history = []
 
@@ -106,28 +94,18 @@ async def fetch_json(session, url):
         if res.status != 200:
             raise Exception(f"HTTP {res.status}: {text[:200]}")
 
-        try:
-            return json.loads(text)
-        except Exception:
-            raise Exception(f"Invalid JSON: {text[:200]}")
+        return json.loads(text)
 
 
 async def get_ltc_price(session):
     url = "https://api.coingecko.com/api/v3/simple/price?ids=litecoin&vs_currencies=usd"
     data = await fetch_json(session, url)
-
-    if "litecoin" not in data or "usd" not in data.get("litecoin", {}):
-        raise Exception(f"Invalid LTC response: {data}")
-
     return data["litecoin"]["usd"]
 
 
 async def get_qort_ltc(session):
     url = "https://node2.exqlorer.com/crosschain/trades?foreignBlockchain=LITECOIN&reverse=true&limit=100"
     data = await fetch_json(session, url)
-
-    if not data:
-        raise Exception("No trade data")
 
     trades = data[:5] if len(data) >= 5 else data
 
@@ -142,9 +120,6 @@ async def get_qort_ltc(session):
             price = ltc / qort
             weighted_sum += price * qort
             total_weight += qort
-
-    if total_weight == 0:
-        raise Exception("No valid weighted trades")
 
     return weighted_sum / total_weight
 
@@ -183,23 +158,6 @@ async def save_price_snapshot(price):
         save_history_to_file()
 
 
-def check_user_cooldown(user_id):
-    if user_id == OWNER_ID:
-        return True, 0
-
-    now = datetime.now()
-
-    if user_id in user_cooldowns:
-        diff = (now - user_cooldowns[user_id]).total_seconds()
-        remaining = COMMAND_COOLDOWN - diff
-
-        if remaining > 0:
-            return False, int(remaining)
-
-    user_cooldowns[user_id] = now
-    return True, 0
-
-
 # ---------------- LOOP ---------------- #
 
 async def price_loop():
@@ -225,7 +183,6 @@ async def price_loop():
                     change_pct = 0
                     symbol = "➖"
 
-                # save last good values
                 global last_price, last_change_pct, last_symbol
                 last_price = price
                 last_change_pct = change_pct
@@ -233,27 +190,35 @@ async def price_loop():
 
                 await save_price_snapshot(price)
 
+                sleep_time = 300  # normal
+
             except Exception as e:
                 err = traceback.format_exc()
                 print(err)
                 log_error(err)
-                
-        if "429" not in str(e):
-                try:
-                    await send_alert(f"⚠️ Bot error:\n```{str(e)[:1500]}```")
-                except:
-                    pass
 
-                # fallback to last known values
+                error_text = str(e)
+
+                # 🔇 ignore 429 spam
+                if "429" not in error_text:
+                    try:
+                        await send_alert(f"⚠️ Bot error:\n```{error_text[:1500]}```")
+                    except:
+                        pass
+
+                if "429" in error_text:
+                    sleep_time = 120
+                else:
+                    sleep_time = 60
+
                 if last_price is None:
-                    await asyncio.sleep(60)
+                    await asyncio.sleep(sleep_time)
                     continue
 
                 price = last_price
                 change_pct = last_change_pct
                 symbol = last_symbol
 
-            # 👇 ALWAYS runs (even if API fails)
             activity = discord.Activity(
                 type=discord.ActivityType.watching,
                 name=f"{symbol} QORT: ${price:.4f} ({change_pct:+.2f}% 24h)"
@@ -261,7 +226,7 @@ async def price_loop():
 
             await client.change_presence(activity=activity)
 
-            await asyncio.sleep(300)
+            await asyncio.sleep(sleep_time)
 
 
 # ---------------- COMMAND GROUP ---------------- #
@@ -277,25 +242,11 @@ qort_group = QortGroup()
 @qort_group.command(name="history", description="Show last 3 days price history")
 async def history(interaction: discord.Interaction):
 
-    allowed, remaining = check_user_cooldown(interaction.user.id)
-
-    if not allowed:
-        minutes = remaining // 60
-        seconds = remaining % 60
-
-        if minutes > 0:
-            msg = f"⏳ Try again in {minutes}m {seconds}s"
-        else:
-            msg = f"⏳ Try again in {seconds}s"
-
-        await interaction.response.send_message(msg, ephemeral=True)
-        return
-
     if not price_history:
         await interaction.response.send_message("No history available yet.", ephemeral=True)
         return
 
-    history_reversed = list(reversed(price_history))
+    history_reversed = list(reversed(price_history))[:5]
 
     lines = []
     for i, (ts, price) in enumerate(history_reversed):
@@ -316,23 +267,13 @@ async def history(interaction: discord.Interaction):
         time_str = ts.strftime("%d %b %H:%M")
         lines.append(f"{arrow} `{time_str}`  **${price:.4f}**  ({change_str})")
 
-    latest = price_history[-1][1]
-    prev = price_history[-2][1] if len(price_history) > 1 else latest
-
-    if latest > prev:
-        color = discord.Color.green()
-    elif latest < prev:
-        color = discord.Color.red()
-    else:
-        color = discord.Color.blurple()
-
     embed = discord.Embed(
         title="📊 QORT Price History",
         description="\n".join(lines),
-        color=color
+        color=discord.Color.blurple()
     )
 
-    embed.set_footer(text="Snapshots every 6h • Last 3 days")
+    embed.set_footer(text="Snapshots every 6h • Last ~30 hours")
 
     await interaction.response.send_message(embed=embed)
 
@@ -343,8 +284,7 @@ async def help_cmd(interaction: discord.Interaction):
     description = (
         "\n"
         "**/qort history**\n"
-        "Shows last 3 days of price snapshots\n"
-        "*Cooldown: 2 minutes per user*\n\n"
+        "Shows recent price snapshots\n\n"
         "**/qort help**\n"
         "Displays this help message"
     )
@@ -355,9 +295,7 @@ async def help_cmd(interaction: discord.Interaction):
         color=discord.Color.blurple()
     )
 
-    embed.set_thumbnail(url="https://i.imgur.com/P1T4Kuy.png")
-
-    embed.set_footer(text="Tracks 24h price change • Updates every 5 min")
+    embed.set_footer(text="Updates every 5 min")
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -374,8 +312,7 @@ async def on_ready():
 
     try:
         tree.add_command(qort_group, guild=guild)
-        synced = await tree.sync(guild=guild)
-        print(f"Synced {len(synced)} commands to guild")
+        await tree.sync(guild=guild)
     except Exception as e:
         print(f"Sync failed: {e}")
 
