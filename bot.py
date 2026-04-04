@@ -30,6 +30,10 @@ ALERT_COOLDOWN = 900
 
 price_history = []
 
+last_price = None
+last_change_pct = None
+last_symbol = "➖"
+
 user_cooldowns = {}
 COMMAND_COOLDOWN = 120
 
@@ -221,14 +225,13 @@ async def price_loop():
                     change_pct = 0
                     symbol = "➖"
 
+                # save last good values
+                global last_price, last_change_pct, last_symbol
+                last_price = price
+                last_change_pct = change_pct
+                last_symbol = symbol
+
                 await save_price_snapshot(price)
-
-                activity = discord.Activity(
-                    type=discord.ActivityType.watching,
-                    name=f"{symbol} QORT: ${price:.4f} ({change_pct:+.2f}% 24h)"
-                )
-
-                await client.change_presence(activity=activity)
 
             except Exception as e:
                 err = traceback.format_exc()
@@ -239,6 +242,23 @@ async def price_loop():
                     await send_alert(f"⚠️ Bot error:\n```{str(e)[:1500]}```")
                 except:
                     pass
+
+                # fallback to last known values
+                if last_price is None:
+                    await asyncio.sleep(60)
+                    continue
+
+                price = last_price
+                change_pct = last_change_pct
+                symbol = last_symbol
+
+            # 👇 ALWAYS runs (even if API fails)
+            activity = discord.Activity(
+                type=discord.ActivityType.watching,
+                name=f"{symbol} QORT: ${price:.4f} ({change_pct:+.2f}% 24h)"
+            )
+
+            await client.change_presence(activity=activity)
 
             await asyncio.sleep(300)
 
