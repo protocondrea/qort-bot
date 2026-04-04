@@ -237,7 +237,8 @@ async def price_loop():
                 err = traceback.format_exc()
                 print(err)
                 log_error(err)
-
+                
+        if "429" not in str(e):
                 try:
                     await send_alert(f"⚠️ Bot error:\n```{str(e)[:1500]}```")
                 except:
@@ -273,66 +274,6 @@ class QortGroup(app_commands.Group):
 qort_group = QortGroup()
 
 
-@qort_group.command(name="price", description="Show current QORT price")
-async def price_cmd(interaction: discord.Interaction):
-
-    allowed, remaining = check_user_cooldown(interaction.user.id)
-
-    if not allowed:
-        minutes = remaining // 60
-        seconds = remaining % 60
-
-        if minutes > 0:
-            msg = f"⏳ Try again in {minutes}m {seconds}s"
-        else:
-            msg = f"⏳ Try again in {seconds}s"
-
-        await interaction.response.send_message(msg, ephemeral=True)
-        return
-
-    await interaction.response.defer()
-
-    try:
-        async with aiohttp.ClientSession() as session:
-            price = await get_qort_usd(session)
-
-        reference_price = get_24h_reference_price()
-
-        if reference_price:
-            change_pct = ((price - reference_price) / reference_price) * 100
-
-            if change_pct > 0:
-                symbol = "📈"
-                color = discord.Color.green()
-            elif change_pct < 0:
-                symbol = "📉"
-                color = discord.Color.red()
-            else:
-                symbol = "➖"
-                color = discord.Color.blurple()
-        else:
-            change_pct = 0
-            symbol = "➖"
-            color = discord.Color.blurple()
-
-        embed = discord.Embed(
-            title="💰 QORT Price",
-            description=(
-                f"{symbol} **${price:.4f}**\n"
-                f"24h Change: `{change_pct:+.2f}%`"
-            ),
-            color=color
-        )
-
-        embed.set_footer(text="Based on averaged LTC trades")
-
-        await interaction.followup.send(embed=embed)
-
-    except Exception as e:
-        await interaction.followup.send("⚠️ Failed to fetch price.")
-        log_error(str(e))
-
-
 @qort_group.command(name="history", description="Show last 3 days price history")
 async def history(interaction: discord.Interaction):
 
@@ -354,7 +295,7 @@ async def history(interaction: discord.Interaction):
         await interaction.response.send_message("No history available yet.", ephemeral=True)
         return
 
-    history_reversed = list(reversed(price_history))[:5]
+    history_reversed = list(reversed(price_history))
 
     lines = []
     for i, (ts, price) in enumerate(history_reversed):
@@ -401,8 +342,6 @@ async def help_cmd(interaction: discord.Interaction):
 
     description = (
         "\n"
-        "**/qort price**\n"
-        "Shows current price and 24h change\n\n"
         "**/qort history**\n"
         "Shows last 3 days of price snapshots\n"
         "*Cooldown: 2 minutes per user*\n\n"
