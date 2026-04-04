@@ -98,12 +98,23 @@ def get_24h_reference_price():
 async def fetch_json(session, url):
     async with session.get(url, timeout=10) as res:
         text = await res.text()
-        return json.loads(text)
+
+        if res.status != 200:
+            raise Exception(f"HTTP {res.status}: {text[:200]}")
+
+        try:
+            return json.loads(text)
+        except Exception:
+            raise Exception(f"Invalid JSON: {text[:200]}")
 
 
 async def get_ltc_price(session):
     url = "https://api.coingecko.com/api/v3/simple/price?ids=litecoin&vs_currencies=usd"
     data = await fetch_json(session, url)
+
+    if "litecoin" not in data or "usd" not in data.get("litecoin", {}):
+        raise Exception(f"Invalid LTC response: {data}")
+
     return data["litecoin"]["usd"]
 
 
